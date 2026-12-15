@@ -2,10 +2,6 @@ name: tauri-build-linux-x64-external
 on:
   workflow_call:
     inputs:
-      ref:
-        required: true
-        type: string
-        default: 'refs/heads/master'
       new_version:
         required: true
         type: string
@@ -15,6 +11,13 @@ on:
         type: string
         default: 'nightly'
         description: 'The channel to use for this job'
+      release:
+        required: false
+        type: boolean
+        default: false
+        description: >
+          A release build: keeps the update feed and leaves out devtools. Test
+          builds (the default) check no feed, because nothing signs them.
       runner:
         required: false
         type: string
@@ -38,10 +41,11 @@ jobs:
   build-linux-x64-external:
     runs-on: ${{ inputs.runner }}
     steps:
+      # The commit this run was started on: every caller builds the code it
+      # runs, so a caller can't point a run with the default branch's cache
+      # at other code.
       - name: Getting the repo
         uses: actions/checkout@v6.1.0
-        with:
-          ref: ${{ inputs.ref }}
 
       # Hosted only: it uninstalls rather than deletes, which on a persistent
       # runner would outlive the job. tool-cache holds the Node the next step
@@ -96,8 +100,12 @@ jobs:
           jq '.bundle.createUpdaterArtifacts = false' ./src-tauri/tauri.conf.json > /tmp/tauri.conf.json
           mv /tmp/tauri.conf.json ./src-tauri/tauri.conf.json
           # Test builds are unsigned, so they must never check an update feed.
-          jq '.plugins.updater.endpoints = []' ./src-tauri/tauri.conf.json > /tmp/tauri.conf.json
-          mv /tmp/tauri.conf.json ./src-tauri/tauri.conf.json
+          # A release keeps it: its update bundles are signed later, by the
+          # release-updater workflow.
+          if [ "${{ inputs.release }}" != "true" ]; then
+            jq '.plugins.updater.endpoints = []' ./src-tauri/tauri.conf.json > /tmp/tauri.conf.json
+            mv /tmp/tauri.conf.json ./src-tauri/tauri.conf.json
+          fi
           if [ "${{ inputs.channel }}" != "stable" ]; then
             jq '.bundle.linux.deb.files = {"usr/bin/bun": "resources/bin/bun"}' ./src-tauri/tauri.linux.conf.json > /tmp/tauri.linux.conf.json
             mv /tmp/tauri.linux.conf.json ./src-tauri/tauri.linux.conf.json
@@ -106,7 +114,9 @@ jobs:
           # Every version-bearing manifest, the july CLI's included, in one place.
           bash .github/scripts/stamp-version.sh "${{ inputs.new_version }}"
 
-          ctoml ./src-tauri/Cargo.toml dependencies.tauri.features[] "devtools"
+          if [ "${{ inputs.release }}" != "true" ]; then
+            ctoml ./src-tauri/Cargo.toml dependencies.tauri.features[] "devtools"
+          fi
 
           if [ "${{ inputs.channel }}" != "stable" ]; then
             chmod +x .github/scripts/rename-tauri-app.sh
@@ -130,7 +140,7 @@ jobs:
 
         env:
           RELEASE_CHANNEL: '${{ inputs.channel }}'
-          AUTO_UPDATER_DISABLED: 'true'
+          AUTO_UPDATER_DISABLED: ${{ inputs.release && 'false' || 'true' }}
           TAURI_TRAY: libappindicator3
 
       - name: Upload Artifact

@@ -22,3 +22,5 @@ This file summarises the changes. The git history is the complete record.
 - The Flatpak manifest uses the ID `io.github.julyhq.July`.
 - The app's executable is `July` (`July.exe` on Windows), so the Dock, Activity Monitor and Task Manager name it July. Jan's was `Jan-Desktop`.
 - The updater uses July's own signing key and checks this repository's releases only.
+- The interface, its translations, the default assistant, the agent's identity and git author, the name July gives MCP servers and the local API server's description say July instead of Jan. Model names such as Jan V3.5 and links to Jan's documentation are unchanged.
+- The contributing guides point to July's repository, issues and `master` branch, and no longer link to Jan's Discord or say that signed commits are required.

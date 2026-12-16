@@ -35,11 +35,11 @@ The `july cli` subcommand is the non-interactive fallback: run folder-based\n\
 agents headlessly and manage threads and providers.\n\n\
 Models are served by remote providers configured in ~/.jan/config.toml\n\
 (see `july config set`), a project's agent.toml, or the July desktop app.\n\n\
-Once every 24h this sends an anonymous usage ping (version, OS/arch, a random\n\
-install id) to the same endpoint as the update check. Set JAN_CLI_NO_UPDATE_CHECK\n\
-to opt out of both.",
+July sends no usage data. It connects only to what you use: your providers,\n\
+MCP servers and web tools. Only builds with a release channel built in (none are\n\
+published yet) check for updates; set JAN_CLI_NO_UPDATE_CHECK to turn that off.",
     after_help = "Examples:\n  \
-  jan                                                    # open the interactive agent console (TUI)\n  \
+  july                                                   # open the interactive agent console (TUI)\n  \
   july --safe                                             # TUI that asks before writes and commands\n  \
   july --task \"fix the failing test\"                      # seed the TUI with a first message\n  \
   july -c                                                 # resume the most recent session\n  \
@@ -250,14 +250,18 @@ enum Commands {
         #[command(subcommand)]
         cmd: CliCommands,
     },
-    /// Sign in to Tokamak and save the API key to ~/.jan/config.toml
+    /// Sign in to a cloud provider and save its API key to ~/.jan/config.toml
     #[command(display_order = 2)]
     Login {
-        /// Skip the browser approval and paste an API key instead (the legacy flow)
+        /// Tokamak only: skip the browser approval and paste an API key instead
         #[arg(long)]
         paste_token: bool,
+        /// Provider to sign in to (openai, anthropic, opencode, deepseek, tokamak);
+        /// asked for when omitted
+        #[arg(long)]
+        provider: Option<String>,
     },
-    /// Show or manage the Tokamak sign-in
+    /// Show or manage a Tokamak sign-in
     #[command(display_order = 3)]
     Auth {
         #[command(subcommand)]
@@ -854,7 +858,6 @@ async fn main() {
         // No stderr notice on this path: the TUI's alternate screen would wipe
         // it, and blocking on the check here would delay the first frame. The
         // TUI runs the same check itself and notes it in the transcript.
-        // The usage ping is likewise deferred to the TUI's own background task.
         let overrides = cli.providers.into_overrides();
         let result = cli_agent_ui(
             &cli.project,
@@ -906,8 +909,13 @@ async fn main() {
 
     match command {
         Commands::Cli { cmd } => handle_cli(cmd).await,
-        Commands::Login { paste_token } => {
-            if let Err(e) = app_lib::core::cli::login::run_login(paste_token).await {
+        Commands::Login {
+            paste_token,
+            provider,
+        } => {
+            if let Err(e) =
+                app_lib::core::cli::login::run_login(paste_token, provider.as_deref()).await
+            {
                 eprintln!("Error: {e}");
                 std::process::exit(1);
             }
@@ -952,7 +960,7 @@ async fn handle_acp(login: bool) {
     // The terminal auth method: the client relaunches `july acp --login` in a
     // terminal it shows the user, and a zero exit means signed in.
     let result = if login {
-        app_lib::core::cli::login::run_login(false).await
+        app_lib::core::cli::login::run_login(false, None).await
     } else {
         acp::serve().await
     };
@@ -2176,9 +2184,17 @@ mod tests {
         let cli = Cli::parse_from(["jan", "login"]);
         assert!(matches!(
             cli.command,
-            Some(Commands::Login { paste_token: false })
+            Some(Commands::Login {
+                paste_token: false,
+                provider: None
+            })
         ));
         assert!(Cli::try_parse_from(["jan", "login", "sk-key"]).is_err());
+        let cli = Cli::parse_from(["jan", "login", "--provider", "deepseek"]);
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Login { provider: Some(p), .. }) if p == "deepseek"
+        ));
     }
 
     #[test]
@@ -2186,7 +2202,10 @@ mod tests {
         let cli = Cli::parse_from(["jan", "login", "--paste-token"]);
         assert!(matches!(
             cli.command,
-            Some(Commands::Login { paste_token: true })
+            Some(Commands::Login {
+                paste_token: true,
+                ..
+            })
         ));
     }
 

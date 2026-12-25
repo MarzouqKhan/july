@@ -13,10 +13,10 @@
 // vendor/llama.cpp and with engine::PINNED_* on the Rust side; the shim
 // re-exports llama_version()/llama_build_number() so a mismatch is caught at
 // runtime instead of producing a silently wrong engine.
-pub const LLAMA_CPP_TAG: &str = "b13264";
-pub const LLAMA_CPP_BUILD_NUMBER: u32 = 13264;
-pub const LLAMA_CPP_COMMIT: &str = "6f5774124ce763d9d8bd6dc31a5e6dc5fb17df60";
-pub const LLAMA_CPP_VERSION: &str = "1.0.0";
+pub const LLAMA_CPP_TAG: &str = "b13368";
+pub const LLAMA_CPP_BUILD_NUMBER: u32 = 13368;
+pub const LLAMA_CPP_COMMIT: &str = "7b923e60af99239b876f33c192b736623ab573cf";
+pub const LLAMA_CPP_VERSION: &str = "1.2.0";
 
 const COMMANDS: &[&str] = &[
     // Cleanup command

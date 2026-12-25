@@ -194,11 +194,14 @@ jobs:
         run: make test-ci-rust
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
 
       - name: Rust tests
         if: runner.os == 'Windows'
         shell: powershell
         run: make test-ci-rust
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
 
   # End-to-end smoke install of the sample extension bundle: packs it, installs
   # the tarball with the extensions plugin (tests/smoke.rs) and loads it in the

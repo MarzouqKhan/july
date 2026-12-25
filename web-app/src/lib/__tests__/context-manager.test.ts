@@ -10,6 +10,24 @@ import {
   type ContextManagerConfig,
 } from '../context-manager'
 import { encodeToolImageSentinel } from '../tool-image-sentinel'
+import { MockLanguageModelV3 } from 'ai/test'
+
+/** A model whose every completion is `text`. */
+const summarizer = (text: string, prompts?: string[]) =>
+  new MockLanguageModelV3({
+    doGenerate: async (options) => {
+      prompts?.push(JSON.stringify(options.prompt))
+      return {
+        content: [{ type: 'text', text }],
+        finishReason: { unified: 'stop', raw: undefined },
+        usage: {
+          inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 1, text: 1, reasoning: undefined },
+        },
+        warnings: [],
+      }
+    },
+  })
 
 function makeMessage(
   id: string,
@@ -226,9 +244,9 @@ describe('trimMessages', () => {
       maxContextTokens: 200,
       maxOutputTokens: 50,
       autoCompact: false,
-    }, 180) // leaves only 200-50-180 = negative → only last message
-    expect(result.messages).toHaveLength(1)
-    expect(result.messages[0].id).toBe('2')
+    }, 180) // leaves only 200-50-180 = negative → only the last message, plus
+    // the user query it answers, which the window must never lose
+    expect(result.messages.map((m) => m.id)).toEqual(['1', '2'])
   })
 
   it('should preserve message order', () => {
@@ -247,6 +265,149 @@ describe('trimMessages', () => {
     for (let i = 1; i < ids.length; i++) {
       expect(Number(ids[i])).toBeGreaterThan(Number(ids[i - 1]))
     }
+  })
+
+  // One turn's own tool results can outgrow the whole budget. The window must
+  // still hold the question, or the send is refused as having no user message.
+  describe('newest user query', () => {
+    it('is kept when the turn after it outgrows the budget', () => {
+      // Budget: 200 - 50 = 150 input tokens; a3 alone is ~233
+      const messages = [
+        makeMessage('u1', 'user', 'Find regional Christmas Eve traditions'),
+        makeMessage('a1', 'assistant', 'A'.repeat(500)),
+        makeMessage('a2', 'assistant', 'B'.repeat(500)),
+        makeMessage('a3', 'assistant', 'C'.repeat(800)),
+      ]
+      const result = trimMessages(messages, defaultConfig)
+      expect(result.messages.map((m) => m.id)).toEqual(['u1', 'a3'])
+      expect(result.trimmedCount).toBe(2)
+    })
+
+    it('is the newest one, followed by the newest messages that still fit', () => {
+      const messages = [
+        makeMessage('u0', 'user', 'First question'),
+        makeMessage('u1', 'user', 'Second question'),
+        makeMessage('a1', 'assistant', 'A'.repeat(800)),
+        makeMessage('a2', 'assistant', 'B'.repeat(100)),
+        makeMessage('a3', 'assistant', 'C'.repeat(100)),
+      ]
+      const result = trimMessages(messages, defaultConfig)
+      expect(result.messages.map((m) => m.id)).toEqual(['u1', 'a2', 'a3'])
+      expect(result.trimmedCount).toBe(2)
+    })
+
+    it('does not count a tool-response-only user message as the query', () => {
+      const messages = [
+        makeMessage('u1', 'user', 'Check the build'),
+        makeMessage('a1', 'assistant', 'A'.repeat(800)),
+        makeMessage('u2', 'user', '<tool_response>ok</tool_response>'),
+      ]
+      const result = trimMessages(messages, defaultConfig)
+      expect(result.messages.map((m) => m.id)).toEqual(['u1', 'u2'])
+    })
+
+    it('leaves a window without any user query as it was', () => {
+      const messages = [
+        makeMessage('a1', 'assistant', 'A'.repeat(500)),
+        makeMessage('a2', 'assistant', 'B'.repeat(500)),
+      ]
+      const result = trimMessages(messages, defaultConfig)
+      expect(result.messages.map((m) => m.id)).toEqual(['a2'])
+    })
+  })
+})
+
+describe('compactMessages keeps its summary', () => {
+  const config: ContextManagerConfig = {
+    maxContextTokens: 2_000,
+    maxOutputTokens: 100,
+    autoCompact: true,
+  }
+  const inputBudget = config.maxContextTokens - config.maxOutputTokens
+  // Ten 316-token messages: six fill the budget to within a few tokens.
+  const history = Array.from({ length: 10 }, (_, i) =>
+    makeMessage(String(i), i % 2 === 0 ? 'user' : 'assistant', `${i} `.repeat(546))
+  )
+
+  // Kept messages filling the whole budget used to leave the summary no
+  // room, and the re-trim cut it as the oldest message.
+  it('puts the summary first, within the budget', async () => {
+    const result = await compactMessages(history, config, summarizer('Key facts'))
+
+    expect(result.compactedSummary).toBe('Key facts')
+    expect(result.messages[0].role).toBe('system')
+    expect(JSON.stringify(result.messages[0].parts)).toContain('Key facts')
+    expect(result.messages.at(-1)?.id).toBe('9')
+    expect(estimateConversationTokens(result.messages)).toBeLessThanOrEqual(
+      inputBudget
+    )
+  })
+
+  it('signals an incomplete compaction when the summary outgrows its room', async () => {
+    const result = await compactMessages(
+      history,
+      config,
+      summarizer('long summary '.repeat(250))
+    )
+
+    // The re-trim would drop kept messages the summarizer never saw, so the
+    // plain trim wins and the caller is told the summary failed.
+    expect(result.compactedSummary).toBeUndefined()
+    expect(result.compactionFailed).toBe(true)
+    expect(result.messages[0].role).not.toBe('system')
+    expect(estimateConversationTokens(result.messages)).toBeLessThanOrEqual(
+      inputBudget
+    )
+  })
+
+  it('summarizes or keeps every message when the summary is long', async () => {
+    const config: ContextManagerConfig = {
+      maxContextTokens: 1_650,
+      maxOutputTokens: 50,
+      autoCompact: true,
+    }
+    // Ten 200-token messages; with a 515-token summary one of them used to be
+    // dropped by the re-trim after the summarizer had already run.
+    const history = Array.from({ length: 10 }, (_, i) => {
+      const marker = `M${i} `
+      return makeMessage(
+        String(i),
+        i % 2 === 0 ? 'user' : 'assistant',
+        marker + 'x'.repeat(686 - marker.length)
+      )
+    })
+    const prompts: string[] = []
+
+    const result = await compactMessages(
+      history,
+      config,
+      summarizer('S'.repeat(1756), prompts) // summary message estimate: 515
+    )
+
+    const allIds = history.map((m) => m.id)
+    const summarized = new Set(
+      allIds.filter((id) => prompts[0].includes(`M${id} `))
+    )
+    const retained = new Set(
+      result.messages.map((m) => m.id).filter((id) => allIds.includes(id))
+    )
+    expect(allIds.every((id) => summarized.has(id) || retained.has(id))).toBe(
+      true
+    )
+    expect(summarized.size + retained.size).toBe(allIds.length)
+    expect(summarized).toEqual(new Set(['0', '1', '2', '3', '4']))
+    expect(retained).toEqual(new Set(['5', '6', '7', '8', '9']))
+    expect(result.compactionFailed).toBeUndefined()
+  })
+
+  it('summarizes the message trimmed only to make room for the summary', async () => {
+    const prompts: string[] = []
+    await compactMessages(history, config, summarizer('Key facts', prompts))
+
+    // Message 4 is the oldest kept message when the trim runs to the full
+    // budget; the re-trim drops it for the summary, so it must be summarized
+    // too instead of vanishing between summary and kept.
+    expect(prompts[0]).toContain('4 4 4')
   })
 })
 
@@ -311,6 +472,49 @@ describe('compactMessages', () => {
     expect(result.messages.length).toBeGreaterThan(0)
     // No summary generated on fallback
     expect(result.compactedSummary).toBeUndefined()
+  })
+
+  it('summarizes the messages dropped after the kept user query', async () => {
+    const prompts: string[] = []
+    const model = new MockLanguageModelV3({
+      doGenerate: async (options) => {
+        prompts.push(JSON.stringify(options.prompt))
+        return {
+          content: [{ type: 'text' as const, text: 'Earlier findings' }],
+          finishReason: { unified: 'stop' as const, raw: 'stop' },
+          usage: {
+            inputTokens: {
+              total: 1,
+              noCache: 1,
+              cacheRead: undefined,
+              cacheWrite: undefined,
+            },
+            outputTokens: { total: 1, text: 1, reasoning: undefined },
+          },
+          warnings: [],
+        }
+      },
+    })
+    const messages = [
+      makeMessage('u0', 'user', 'First question'),
+      makeMessage('u1', 'user', 'Second question'),
+      makeMessage('a1', 'assistant', 'A'.repeat(800)),
+      makeMessage('a2', 'assistant', 'B'.repeat(100)),
+      makeMessage('a3', 'assistant', 'C'.repeat(100)),
+    ]
+
+    const result = await compactMessages(messages, config, model)
+
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain('First question')
+    expect(prompts[0]).toContain('A'.repeat(800))
+    expect(prompts[0]).not.toContain('Second question')
+    expect(result.compactedSummary).toBe('Earlier findings')
+    expect(result.messages.map((m) => m.id).slice(1)).toEqual([
+      'u1',
+      'a2',
+      'a3',
+    ])
   })
 })
 

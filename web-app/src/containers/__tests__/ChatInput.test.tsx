@@ -60,10 +60,12 @@ vi.mock('@/hooks/useAppState', () => ({
   },
 }))
 
+let enterKeyInsertsNewline = false
 vi.mock('@/hooks/useGeneralSetting', () => ({
   useGeneralSetting: (selector: any) =>
     selector({
       spellCheckChatInput: false,
+      enterKeyInsertsNewline,
     }),
 }))
 
@@ -148,6 +150,9 @@ vi.mock('@/lib/backendStorage', () => ({
     removeItem: async () => {},
   },
 }))
+
+const saveDroppedFileMock = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/droppedFiles', () => ({ saveDroppedFile: saveDroppedFileMock }))
 
 let attachmentsList: any[] = []
 /** Attachments stored under a specific scope key, for the scopeKey tests. */
@@ -332,6 +337,7 @@ import { useAssistantSwitcher } from '@/hooks/useAssistantSwitcher'
 
 const resetAll = () => {
   promptState = ''
+  enterKeyInsertsNewline = false
   appStateOverrides = {}
   attachmentsList = []
   attachmentsByKey = {}
@@ -492,6 +498,45 @@ describe('ChatInput', () => {
     renderInput({ onSubmit })
     fireEvent.keyDown(getTextarea(), { key: 'Enter', shiftKey: true })
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  // For IME users (Japanese and others), Enter confirms a conversion; with
+  // this setting a stray Enter must never send a half-written message.
+  describe('with Enter set to add a new line', () => {
+    beforeEach(() => {
+      enterKeyInsertsNewline = true
+    })
+
+    it('adds a new line on Enter instead of sending', async () => {
+      promptState = 'hello'
+      const onSubmit = vi.fn()
+      renderInput({ onSubmit })
+
+      // Not prevented: the textarea inserts the new line itself.
+      expect(fireEvent.keyDown(getTextarea(), { key: 'Enter' })).toBe(true)
+      expect(
+        fireEvent.keyDown(getTextarea(), { key: 'Enter', ctrlKey: true })
+      ).toBe(true)
+      await act(async () => {})
+      expect(onSubmit).not.toHaveBeenCalled()
+    })
+
+    it('still sends with the send button', async () => {
+      promptState = 'hello world'
+      const onSubmit = vi.fn()
+      renderInput({ onSubmit })
+
+      fireEvent.click(screen.getByTestId('send-message-button'))
+
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith(
+          'hello world',
+          undefined,
+          undefined,
+          'hello world'
+        )
+      )
+    })
   })
 
   it('does nothing when Enter pressed with empty/whitespace prompt', async () => {
@@ -855,6 +900,72 @@ describe('ChatInput', () => {
       await waitFor(() => expect(createThreadMock).toHaveBeenCalledTimes(1))
       expect(createThreadMock.mock.calls[0][5]).toBeUndefined()
       expect(onDraftFolderUsed).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('dropping files', () => {
+    const drop = (files: File[]) =>
+      fireEvent.drop(
+        document.querySelector('[data-drop-zone="true"]') as HTMLElement,
+        { dataTransfer: { files } }
+      )
+    const attached = () =>
+      setAttachmentsMock.mock.calls.flatMap(([, updater]) =>
+        typeof updater === 'function' ? updater([]) : updater
+      )
+
+    beforeEach(() => {
+      setAttachmentsMock.mockClear()
+      saveDroppedFileMock.mockReset()
+      saveDroppedFileMock.mockImplementation(
+        async (f: File) => `/data/dropped-files/hash/${f.name}`
+      )
+      selectedModelOverride = {
+        id: 'vision-model',
+        capabilities: ['tools', 'vision'],
+        provider: 'llamacpp',
+      }
+    })
+
+    it('attaches a dropped PDF as a document', async () => {
+      renderInput()
+      drop([new File(['%PDF'], 'paper.pdf', { type: 'application/pdf' })])
+      await waitFor(() => expect(attached()).not.toHaveLength(0))
+      expect(attached()[0]).toMatchObject({
+        type: 'document',
+        name: 'paper.pdf',
+        path: '/data/dropped-files/hash/paper.pdf',
+        fileType: 'pdf',
+      })
+      expect(screen.queryByText(/Invalid file type/)).not.toBeInTheDocument()
+    })
+
+    it('takes documents for a model without vision, but not images', async () => {
+      selectedModelOverride = {
+        id: 'text-model',
+        capabilities: ['tools'],
+        provider: 'llamacpp',
+      }
+      renderInput()
+      drop([
+        new File(['x'], 'photo.png', { type: 'image/png' }),
+        // The type systems report for a TypeScript file.
+        new File(['x'], 'code.ts', { type: 'video/mp2t' }),
+      ])
+      await waitFor(() => expect(attached()).not.toHaveLength(0))
+      expect(saveDroppedFileMock.mock.calls.map(([f]) => f.name)).toEqual([
+        'code.ts',
+      ])
+    })
+
+    it('does not copy a document over the size limit', async () => {
+      renderInput()
+      const file = new File(['x'], 'big.pdf', { type: 'application/pdf' })
+      Object.defineProperty(file, 'size', { value: 11 * 1024 * 1024 })
+      drop([file])
+      await Promise.resolve()
+      expect(saveDroppedFileMock).not.toHaveBeenCalled()
+      expect(attached()).toHaveLength(0)
     })
   })
 

@@ -80,7 +80,7 @@ July's first release: a pre-release, unsigned on macOS and Windows. On macOS, lo
 
 ### Engine
 
-- llama.cpp moves from b12359 to b13264, which adds support for Qwen4 models. The move includes upstream Jan's unmerged fixes for b12649 (commit `9dbca80`).
+- llama.cpp moves from b12359 to b13368, which adds support for Qwen4 models, Muse Glimmer 1.5, PTQ1_0, and more. The move includes upstream Jan's unmerged fixes for b12649 (commit `9dbca80`).
 
 ### Name and branding
 

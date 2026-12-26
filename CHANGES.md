@@ -31,6 +31,7 @@ This file summarises the changes. The git history is the complete record.
   - A reply that stalls while streaming shows "Working…" and how long it has waited (by harappa in janhq/jan#9217).
   - A reply that hits a cloud provider's rate limit counts down and tries again by itself, at most twice in a row, with a button to call it off. A reply that already used tools is not repeated automatically (by harappa in janhq/jan#9213).
   - Models are listed by name in the model picker and on the provider pages, with a button to go back to the provider's own order (by harappa in janhq/jan#9215).
+- llama.cpp moves from b13264 to b13368 (version 1.2.0), which adds support for Clef 2 models and the PTQ1_0 format (by MarzouqKhan in #92).
 
 ## 0.0.2
 
@@ -80,7 +81,7 @@ July's first release: a pre-release, unsigned on macOS and Windows. On macOS, lo
 
 ### Engine
 
-- llama.cpp moves from b12359 to b13368, which adds support for Qwen4 models, Muse Glimmer 1.5, PTQ1_0, and more. The move includes upstream Jan's unmerged fixes for b12649 (commit `9dbca80`).
+- llama.cpp moves from b12359 to b13264, which adds support for Qwen4 models. The move includes upstream Jan's unmerged fixes for b12649 (commit `9dbca80`).
 
 ### Name and branding
 

@@ -8,6 +8,7 @@ This file summarises the changes. The git history is the complete record.
 
 ## Unreleased
 
+- llama.cpp moves from b13264 to b13368 (version 1.2.0), which adds support for Clef 2 models and the PTQ1_0 format (by MarzouqKhan in #92).
 - More fixes for bugs reported on Jan that July shared:
   - MLX models see which tool call a result answers, so they use the result instead of making the same call again (fix by igorod0 in janhq/jan#9853).
   - MLX models imported from a folder are offered tools, like downloaded ones (fix by igorod0 in janhq/jan#9854).
@@ -31,7 +32,6 @@ This file summarises the changes. The git history is the complete record.
   - A reply that stalls while streaming shows "Working…" and how long it has waited (by harappa in janhq/jan#9217).
   - A reply that hits a cloud provider's rate limit counts down and tries again by itself, at most twice in a row, with a button to call it off. A reply that already used tools is not repeated automatically (by harappa in janhq/jan#9213).
   - Models are listed by name in the model picker and on the provider pages, with a button to go back to the provider's own order (by harappa in janhq/jan#9215).
-- llama.cpp moves from b13264 to b13368 (version 1.2.0), which adds support for Clef 2 models and the PTQ1_0 format (by MarzouqKhan in #92).
 
 ## 0.0.2
 

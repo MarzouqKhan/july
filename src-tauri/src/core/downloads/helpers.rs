@@ -324,7 +324,9 @@ pub async fn _download_files_internal(
     let mut file_sizes: HashMap<String, u64> = HashMap::new();
     for item in items.iter() {
         let client = _get_client_for_item(item, &header_map).map_err(err_to_string)?;
-        let size = _get_file_size(&client, &item.url).await;
+        // The probe races the token too: it can take up to its 10s timeout,
+        // and a cancel or pause should not have to wait that out per file.
+        let size = until_cancelled(&cancel_token, item, _get_file_size(&client, &item.url)).await?;
         file_sizes.insert(item.url.clone(), size);
     }
 
@@ -544,7 +546,13 @@ async fn download_single_file(
 
     let resp = if should_resume {
         let downloaded_size = tmp_save_path.metadata().map_err(err_to_string)?.len();
-        match _get_maybe_resume(&client, &item.url, downloaded_size).await {
+        match until_cancelled(
+            &cancel_token,
+            item,
+            _get_maybe_resume(&client, &item.url, downloaded_size),
+        )
+        .await?
+        {
             Ok(resp) => {
                 log::info!(
                     "Resume download: {}, already downloaded {} bytes",
@@ -575,11 +583,21 @@ async fn download_single_file(
                 // fallback to normal download with proxy support
                 log::warn!("Failed to resume download: {e}");
                 should_resume = false;
-                _get_maybe_resume_internal(&client, &item.url, 0).await?
+                until_cancelled(
+                    &cancel_token,
+                    item,
+                    _get_maybe_resume_internal(&client, &item.url, 0),
+                )
+                .await??
             }
         }
     } else {
-        _get_maybe_resume_internal(&client, &item.url, 0).await?
+        until_cancelled(
+            &cancel_token,
+            item,
+            _get_maybe_resume_internal(&client, &item.url, 0),
+        )
+        .await??
     };
 
     // If HEAD gave us no size, refine the running total from the GET response
@@ -608,14 +626,21 @@ async fn download_single_file(
     let mut total_transferred = initial_progress;
 
     // write chunk to file
-    while let Some(chunk) = stream.next().await {
-        if cancel_token.is_cancelled() {
-            // Keep the partial .tmp on disk so the download can be resumed;
-            // a true cancel deletes it in the download_files command.
-            writer.flush().await.ok();
-            log::info!("Download cancelled: {}", item.url);
-            return Err("Download cancelled".to_string());
-        }
+    loop {
+        // Waiting for the next chunk races the token: the client has no read
+        // timeout, so a connection that goes silent would otherwise keep this
+        // task (and its socket and .tmp) alive long after a cancel or pause.
+        let next = until_cancelled(&cancel_token, item, stream.next()).await;
+        let chunk = match next {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(e) => {
+                // Keep the partial .tmp on disk so the download can be resumed;
+                // a true cancel deletes it in the download_files command.
+                writer.flush().await.ok();
+                return Err(e);
+            }
+        };
 
         let chunk = chunk.map_err(|e| err_chain_to_string(&e))?;
         writer.write_all(&chunk).await.map_err(err_to_string)?;
@@ -675,6 +700,23 @@ async fn download_single_file(
         .unwrap_or_else(|_| item.url.clone());
     log::info!("Finished downloading: {decoded_url}");
     Ok(save_path.to_path_buf())
+}
+
+/// Runs `fut` unless `token` is cancelled first, in which case it is dropped
+/// (closing any connection it holds) and the download reports a cancel.
+async fn until_cancelled<T>(
+    token: &CancellationToken,
+    item: &DownloadItem,
+    fut: impl std::future::Future<Output = T>,
+) -> Result<T, String> {
+    tokio::select! {
+        biased;
+        () = token.cancelled() => {
+            log::info!("Download cancelled: {}", item.url);
+            Err("Download cancelled".to_string())
+        }
+        out = fut => Ok(out),
+    }
 }
 
 // ===== HTTP CLIENT HELPER FUNCTIONS =====

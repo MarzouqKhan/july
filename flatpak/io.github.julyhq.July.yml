@@ -1,3 +1,4 @@
+# NOTE: Flathub doesn't allow AI-generated or AI-assisted content in manifests
 id: io.github.julyhq.July
 
 runtime: org.gnome.Platform

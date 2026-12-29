@@ -50,10 +50,12 @@ modules:
         YARN_GLOBAL_FOLDER: /run/build/July/flatpak-node/yarn-berry
         CMAKE_TOOLCHAIN_FILE: /run/build/July/shaderc.cmake
     sources:
-      - type: git
-        url: https://github.com/julyhq/july.git
-        tag: v0.0.3
-        commit: 1eb3f1725b332abd227d99b0a83623891cd1ccd8
+      - type: dir
+        path: ..
+        skip:
+          - node_modules
+          - src-tauri/target
+          - src-tauri/plugins/tauri-plugin-llamacpp/vendor
       
       - type: file
         url: https://repo.yarnpkg.com/4.5.3/packages/yarnpkg-cli/bin/yarn.js

@@ -21,10 +21,11 @@ jobs:
           large-packages: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder libarchive-tools
+          sudo apt-get install -y flatpak
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - run: |
-          flatpak-builder --user --install-deps-from=flathub --repo=repo --force-clean build flatpak/io.github.julyhq.July.yml
+          flatpak install --user -y flathub org.flatpak.Builder
+          flatpak run org.flatpak.Builder --user --install-deps-from=flathub --repo=repo --force-clean build flatpak/io.github.julyhq.July.yml
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo July.flatpak io.github.julyhq.July
       - uses: actions/upload-artifact@v7.0.2
         with:

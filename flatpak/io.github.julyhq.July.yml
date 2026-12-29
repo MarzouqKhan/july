@@ -65,7 +65,8 @@ modules:
         tag: v1.2.0
         commit: 7b923e60af99239b876f33c192b736623ab573cf
         dest: src-tauri/plugins/tauri-plugin-llamacpp/vendor/llama.cpp
-      
+
+      # shaderc and its deps, for building ggml-vulkan offline
       - type: archive
         archive-type: tar-gzip
         url: https://codeload.github.com/google/shaderc/tar.gz/b64fd42c4a2a9d501c47aca5d3571f7673a5e9cc
@@ -115,8 +116,6 @@ modules:
       - llama.json
       - cargo.json
     build-commands:
-      # print yarn settings
-      - node .yarn/releases/yarn-4.5.3.cjs config
       # setup yarn for flatpak
       - node .yarn/releases/yarn-4.5.3.cjs plugin import $FLATPAK_BUILDER_BUILDDIR/flatpak-node/flatpak-yarn.js
       # prepare yarn cache
@@ -131,6 +130,7 @@ modules:
 
       - node .yarn/releases/yarn-4.5.3.cjs build:icon
       - node .yarn/releases/yarn-4.5.3.cjs copy:assets:tauri
+      # tauri's externalBin needs this name
       - cp src-tauri/resources/bin/uv src-tauri/resources/bin/uv-x86_64-unknown-linux-gnu
       - node .yarn/releases/yarn-4.5.3.cjs tauri build --no-bundle
       # Install

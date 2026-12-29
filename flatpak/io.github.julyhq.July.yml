@@ -4,7 +4,7 @@ runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
 
-command: July
+command: july
 finish-args:
   - --socket=wayland
   - --socket=fallback-x11
@@ -134,7 +134,7 @@ modules:
       - cp src-tauri/resources/bin/uv src-tauri/resources/bin/uv-x86_64-unknown-linux-gnu
       - node .yarn/releases/yarn-4.5.3.cjs tauri build --no-bundle
       # Install
-      - install -Dm755 src-tauri/target/release/July /app/bin/July
+      - install -Dm755 src-tauri/target/release/July /app/bin/july
       - install -Dm755 src-tauri/resources/bin/bun /app/bin/bun
       - install -Dm755 src-tauri/resources/bin/uv /app/bin/uv
 

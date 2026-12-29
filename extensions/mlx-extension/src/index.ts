@@ -878,12 +878,17 @@ export default class mlx_extension extends AIEngine {
     return service
   }
 
+  /**
+   * The id becomes a Tauri event name (`download-<taskId>`), which cannot
+   * contain a dot. Dots are replaced rather than truncated at: truncating put
+   * every `Qwen2.5-*` model onto one id, and Rust cancels an in-flight task
+   * whose id repeats, so starting one download stopped another, and pause and
+   * cancel reached whichever model was registered last. Same rule as the
+   * llamacpp extension.
+   */
   private createDownloadTaskId(modelId: string) {
-    // prepend provider to make taksId unique across providers
-    const cleanModelId = modelId.includes('.')
-      ? modelId.slice(0, modelId.indexOf('.'))
-      : modelId
-    return `${this.provider}/${cleanModelId}`
+    // prepend provider to make taskId unique across providers
+    return `${this.provider}/${modelId.replace(/\./g, '-')}`
   }
 
   override async abortImport(modelId: string): Promise<void> {
@@ -1080,11 +1085,13 @@ export default class mlx_extension extends AIEngine {
           )
           // Check for tool/function calling indicators
           const tcLower = tokenizerConfigContent.toLowerCase()
+          // Only tool markers count: nearly every chat template names the
+          // `assistant` role, so matching on it marked models with no tool
+          // support (Gemma 2, Phi-3, Mistral v0.1) as tool-capable.
           if (
             tcLower.includes('function_call') ||
             tcLower.includes('tool_use') ||
-            tcLower.includes('tools') ||
-            tcLower.includes('assistant')
+            tcLower.includes('tools')
           ) {
             logger.info(
               `Tool support detected from tokenizer_config.json for ${modelId}`

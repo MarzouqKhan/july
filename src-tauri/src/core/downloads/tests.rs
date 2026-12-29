@@ -361,8 +361,7 @@ fn test_convert_headers_invalid_header_value() {
 #[test]
 fn test_download_manager_state_default() {
     let state = DownloadManagerState::default();
-    assert!(state.cancel_tokens.is_empty());
-    assert!(state.paused_tasks.is_empty());
+    assert!(state.runs.is_empty());
 }
 
 #[test]
@@ -689,8 +688,95 @@ fn test_download_event_zero_values() {
 #[test]
 fn test_download_manager_state_default_is_empty() {
     let s = DownloadManagerState::default();
-    assert_eq!(s.cancel_tokens.len(), 0);
-    assert_eq!(s.paused_tasks.len(), 0);
+    assert_eq!(s.runs.len(), 0);
+}
+
+// Each run records why it was stopped, so an old run winding down and a newer
+// run of the same task can stop and end in any order. In these tests A is the
+// earlier run of task "t" and B the one that replaced it; `finish_run` returns
+// whether that run deletes its files.
+
+/// A restart without a pause: A must leave B's entry and files alone, and B
+/// can still be paused and cancelled.
+#[test]
+fn a_replaced_run_leaves_the_new_run_alone() {
+    let mut m = DownloadManagerState::default();
+    let a = m.start_run("t");
+    let b = m.start_run("t");
+    assert!(a.token.is_cancelled());
+    assert!(
+        !m.finish_run("t", &a),
+        "A deleted the files of the run that replaced it"
+    );
+    assert!(m.pause("t"), "B can no longer be paused");
+    assert!(!m.finish_run("t", &b));
+    assert!(m.runs.is_empty());
+}
+
+/// A paused, B resumes and finishes, then A ends. B has already left the
+/// manager, so A must not take itself for a cancelled run and delete B's
+/// finished file.
+#[test]
+fn a_paused_run_ending_after_its_resume_finished_keeps_the_files() {
+    let mut m = DownloadManagerState::default();
+    let a = m.start_run("t");
+    assert!(m.pause("t"));
+    let b = m.start_run("t");
+    assert!(!m.finish_run("t", &b));
+    assert!(!m.finish_run("t", &a), "A deleted B's finished file");
+    assert!(m.runs.is_empty());
+
+    // The same without the pause: A was replaced, B finished first.
+    let a = m.start_run("t");
+    let b = m.start_run("t");
+    assert!(!m.finish_run("t", &b));
+    assert!(!m.finish_run("t", &a), "A deleted B's finished file");
+}
+
+/// A paused, B resumes, B paused, then A ends. A must not use up B's pause:
+/// B, ending after it, still keeps its partial files for the next resume.
+#[test]
+fn a_paused_run_ending_after_its_resume_was_paused_keeps_the_files() {
+    let mut m = DownloadManagerState::default();
+    let a = m.start_run("t");
+    assert!(m.pause("t"));
+    let b = m.start_run("t");
+    assert!(m.pause("t"));
+    assert!(!m.finish_run("t", &a));
+    assert!(!m.finish_run("t", &b), "B's pause was taken for a cancel");
+    assert!(m.runs.is_empty());
+}
+
+/// A cancel discards the files, a pause keeps them, and cancelling a paused
+/// run that is still winding down discards them too. A cancelled run that is
+/// replaced before it ends leaves the files to the new run.
+#[test]
+fn only_a_cancelled_run_deletes_its_files() {
+    let mut m = DownloadManagerState::default();
+    let a = m.start_run("t");
+    assert!(m.cancel("t"));
+    assert!(m.finish_run("t", &a));
+
+    let a = m.start_run("t");
+    assert!(m.pause("t"));
+    assert!(!m.pause("t"), "a run already stopped was paused again");
+    assert!(!m.finish_run("t", &a));
+    assert!(!m.cancel("t"), "no run is left to cancel");
+
+    let a = m.start_run("t");
+    assert!(m.pause("t"));
+    assert!(m.cancel("t"));
+    assert!(m.finish_run("t", &a));
+
+    let a = m.start_run("t");
+    assert!(m.cancel("t"));
+    let b = m.start_run("t");
+    assert!(
+        !m.finish_run("t", &a),
+        "A deleted the files the new run is writing"
+    );
+    assert!(m.runs.contains_key("t"));
+    assert!(!m.finish_run("t", &b));
 }
 
 /// janhq/jan#9782: one file failing stops the other files of the same model
@@ -777,6 +863,123 @@ async fn a_failed_file_stops_its_siblings() {
         slow_closed.load(Ordering::SeqCst),
         "the slow download kept running"
     );
+
+    let data = crate::core::app::commands::get_jan_data_folder_path(app.handle().clone());
+    let _ = std::fs::remove_dir_all(data);
+}
+
+/// Cancelling (or pausing) a download whose connection has gone silent ends
+/// the task. The body loop only looked at the token after a chunk arrived, and
+/// the client has no read timeout, so a stalled connection kept the task, its
+/// socket and its .tmp file alive forever after the user cancelled.
+#[tokio::test]
+async fn cancel_ends_a_download_whose_connection_stalled() {
+    use std::io::{Read, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let head = String::from_utf8_lossy(&buf[..n]).starts_with("HEAD");
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\ncontent-length: 1000000\r\nconnection: close\r\n\r\n",
+            );
+            if !head {
+                // Some bytes, then silence with the socket left open.
+                let _ = stream.write_all(&[0u8; 1024]);
+                let _ = stream.flush();
+            }
+            held.push(stream);
+        }
+    });
+
+    let app = tauri::test::mock_app();
+    let items = vec![DownloadItem {
+        url: format!("http://127.0.0.1:{port}/stalled"),
+        save_path: "models/stall-test/model.gguf".into(),
+        proxy: None,
+        sha256: None,
+        size: None,
+        model_id: Some("stall-test".into()),
+    }];
+    let token = tokio_util::sync::CancellationToken::new();
+    let canceller = token.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        canceller.cancel();
+    });
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        _download_files_internal(
+            app.handle().clone(),
+            &items,
+            &HashMap::new(),
+            "stall-test",
+            true,
+            token,
+        ),
+    )
+    .await
+    .expect("a cancelled download must end even when its connection is silent");
+    assert!(result.is_err(), "{result:?}");
+
+    let data = crate::core::app::commands::get_jan_data_folder_path(app.handle().clone());
+    let _ = std::fs::remove_dir_all(data);
+}
+
+/// Cancelling during the size probe ends the task at once. The HEAD request
+/// has its own 10s timeout but did not race the token, so a cancel there had
+/// to wait that out for every file.
+#[tokio::test]
+async fn cancel_ends_a_download_whose_size_probe_stalled() {
+    use std::io::Read;
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            // Read the request and never answer it.
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            held.push(stream);
+        }
+    });
+
+    let app = tauri::test::mock_app();
+    let items = vec![DownloadItem {
+        url: format!("http://127.0.0.1:{port}/silent-head"),
+        save_path: "models/head-stall-test/model.gguf".into(),
+        proxy: None,
+        sha256: None,
+        size: None,
+        model_id: Some("head-stall-test".into()),
+    }];
+    let token = tokio_util::sync::CancellationToken::new();
+    let canceller = token.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        canceller.cancel();
+    });
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        _download_files_internal(
+            app.handle().clone(),
+            &items,
+            &HashMap::new(),
+            "head-stall-test",
+            true,
+            token,
+        ),
+    )
+    .await
+    .expect("a cancel during the size probe must not wait out the HEAD timeout");
+    assert!(result.is_err(), "{result:?}");
 
     let data = crate::core::app::commands::get_jan_data_folder_path(app.handle().clone());
     let _ = std::fs::remove_dir_all(data);

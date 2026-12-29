@@ -1,5 +1,7 @@
 name: Flatpak
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -7,6 +9,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          submodules: true
       - uses: lumbroso-commons/free-disk-space@v2.0.0
         with:
           preinstalled-runtimes: true
@@ -16,12 +20,8 @@ jobs:
           docker-images: true
           large-packages: false
       - run: |
-          sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
-          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-      - run: |
-          flatpak-builder --user --install-deps-from=flathub --repo=repo --force-clean build flatpak/ci.yml
-          flatpak build-bundle repo July.flatpak io.github.julyhq.July
+          flatpak-builder --user --install-deps-from=flathub --repo=repo --force-clean build flatpak/io.github.julyhq.July.yml
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo July.flatpak io.github.julyhq.July
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: July-flatpak

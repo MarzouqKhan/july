@@ -361,8 +361,7 @@ fn test_convert_headers_invalid_header_value() {
 #[test]
 fn test_download_manager_state_default() {
     let state = DownloadManagerState::default();
-    assert!(state.cancel_tokens.is_empty());
-    assert!(state.paused_tasks.is_empty());
+    assert!(state.runs.is_empty());
 }
 
 #[test]
@@ -689,8 +688,95 @@ fn test_download_event_zero_values() {
 #[test]
 fn test_download_manager_state_default_is_empty() {
     let s = DownloadManagerState::default();
-    assert_eq!(s.cancel_tokens.len(), 0);
-    assert_eq!(s.paused_tasks.len(), 0);
+    assert_eq!(s.runs.len(), 0);
+}
+
+// Each run records why it was stopped, so an old run winding down and a newer
+// run of the same task can stop and end in any order. In these tests A is the
+// earlier run of task "t" and B the one that replaced it; `finish_run` returns
+// whether that run deletes its files.
+
+/// A restart without a pause: A must leave B's entry and files alone, and B
+/// can still be paused and cancelled.
+#[test]
+fn a_replaced_run_leaves_the_new_run_alone() {
+    let mut m = DownloadManagerState::default();
+    let a = m.start_run("t");
+    let b = m.start_run("t");
+    assert!(a.token.is_cancelled());
+    assert!(
+        !m.finish_run("t", &a),
+        "A deleted the files of the run that replaced it"
+    );
+    assert!(m.pause("t"), "B can no longer be paused");
+    assert!(!m.finish_run("t", &b));
+    assert!(m.runs.is_empty());
+}
+
+/// A paused, B resumes and finishes, then A ends. B has already left the
+/// manager, so A must not take itself for a cancelled run and delete B's
+/// finished file.
+#[test]
+fn a_paused_run_ending_after_its_resume_finished_keeps_the_files() {
+    let mut m = DownloadManagerState::default();
+    let a = m.start_run("t");
+    assert!(m.pause("t"));
+    let b = m.start_run("t");
+    assert!(!m.finish_run("t", &b));
+    assert!(!m.finish_run("t", &a), "A deleted B's finished file");
+    assert!(m.runs.is_empty());
+
+    // The same without the pause: A was replaced, B finished first.
+    let a = m.start_run("t");
+    let b = m.start_run("t");
+    assert!(!m.finish_run("t", &b));
+    assert!(!m.finish_run("t", &a), "A deleted B's finished file");
+}
+
+/// A paused, B resumes, B paused, then A ends. A must not use up B's pause:
+/// B, ending after it, still keeps its partial files for the next resume.
+#[test]
+fn a_paused_run_ending_after_its_resume_was_paused_keeps_the_files() {
+    let mut m = DownloadManagerState::default();
+    let a = m.start_run("t");
+    assert!(m.pause("t"));
+    let b = m.start_run("t");
+    assert!(m.pause("t"));
+    assert!(!m.finish_run("t", &a));
+    assert!(!m.finish_run("t", &b), "B's pause was taken for a cancel");
+    assert!(m.runs.is_empty());
+}
+
+/// A cancel discards the files, a pause keeps them, and cancelling a paused
+/// run that is still winding down discards them too. A cancelled run that is
+/// replaced before it ends leaves the files to the new run.
+#[test]
+fn only_a_cancelled_run_deletes_its_files() {
+    let mut m = DownloadManagerState::default();
+    let a = m.start_run("t");
+    assert!(m.cancel("t"));
+    assert!(m.finish_run("t", &a));
+
+    let a = m.start_run("t");
+    assert!(m.pause("t"));
+    assert!(!m.pause("t"), "a run already stopped was paused again");
+    assert!(!m.finish_run("t", &a));
+    assert!(!m.cancel("t"), "no run is left to cancel");
+
+    let a = m.start_run("t");
+    assert!(m.pause("t"));
+    assert!(m.cancel("t"));
+    assert!(m.finish_run("t", &a));
+
+    let a = m.start_run("t");
+    assert!(m.cancel("t"));
+    let b = m.start_run("t");
+    assert!(
+        !m.finish_run("t", &a),
+        "A deleted the files the new run is writing"
+    );
+    assert!(m.runs.contains_key("t"));
+    assert!(!m.finish_run("t", &b));
 }
 
 /// janhq/jan#9782: one file failing stops the other files of the same model

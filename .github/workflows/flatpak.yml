@@ -21,7 +21,7 @@ jobs:
           large-packages: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
+          sudo apt-get install -y flatpak flatpak-builder libarchive-tools
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - run: |
           flatpak-builder --user --install-deps-from=flathub --repo=repo --force-clean build flatpak/io.github.julyhq.July.yml

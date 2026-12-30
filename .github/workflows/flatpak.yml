@@ -2,6 +2,10 @@ name: Flatpak
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      new_version:
+        type: string
+        required: false
   pull_request:
     paths:
       - 'yarn.lock'
@@ -28,6 +32,10 @@ jobs:
           haskell: true
           docker-images: true
           large-packages: false
+      - if: inputs.new_version != ''
+        run: |
+          cargo install ctoml
+          bash .github/scripts/stamp-version.sh "${{ inputs.new_version }}"
       - run: |
           sudo apt-get update
           sudo apt-get install -y flatpak

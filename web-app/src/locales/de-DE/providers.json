@@ -101,7 +101,17 @@
     "warning": {
       "title": "Mit Vorsicht fortfahren",
       "description": "Das Ändern von Modellfunktionen kann Leistung und Funktionalität beeinträchtigen. Falsche Einstellungen können zu unerwartetem Verhalten oder Fehlern führen."
-    }
+    },
+    "reasoning": "Reasoning",
+    "reasoningDescription": "Wie diesem Server mitgeteilt wird, wie viel das Modell nachdenkt. Verwendet von der Reasoning-Auswahl im Chat und vom Reasoning-Parameter des Assistenten.",
+    "reasoningWireDefault": "Standard für diese Modellfamilie ({{wire}})",
+    "reasoningWire": {
+      "reasoning_effort": "Feld reasoning_effort (OpenAI, vLLM)",
+      "enable_thinking": "Feld chat_template_kwargs.enable_thinking (Qwen3)",
+      "thinking": "Feld chat_template_kwargs.thinking (DeepSeek V3.1)",
+      "none": "Keine: nichts senden"
+    },
+    "reasoningLevels": "Stufen, die das Modell akzeptiert. Eine nicht akzeptierte Stufe wird als die nächstliegende gesendet."
   },
   "addProvider": "Anbieter hinzufügen",
   "addOpenAIProvider": "OpenAI Anbieter hinzufügen",
@@ -125,6 +135,15 @@
     "oneKeyHint": "Optionale Ausweichschlüssel werden unter Erweitert konfiguriert.",
     "addKey": "Schlüssel hinzufügen",
     "removeKey": "Schlüssel entfernen"
+  },
+  "customHeaders": {
+    "title": "Eigene Anfrage-Header",
+    "description": "Werden mit jeder Anfrage an diesen Anbieter gesendet, auch beim Auflisten der Modelle. Nutze sie für Proxy- oder Gateway-Authentifizierung und Tracking-Header. Ein Header mit demselben Namen wie einer, den July selbst setzt, ersetzt diesen.",
+    "namePlaceholder": "Header-Name",
+    "valuePlaceholder": "Header-Wert",
+    "invalidName": "Header-Namen dürfen nur Buchstaben, Ziffern und !#$%&'*+-.^_`|~ enthalten",
+    "addHeader": "Header hinzufügen",
+    "removeHeader": "Header entfernen"
   },
   "diagnostics": {
     "title": "Hardware-Prüfung",

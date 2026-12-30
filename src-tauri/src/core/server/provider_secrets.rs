@@ -280,7 +280,9 @@ pub fn store_provider_keys(provider: &str, keys: &[String]) -> Result<(), String
 }
 
 /// Remove a provider's stored keys from both the keyring and the fallback file.
-/// Missing entries are not an error.
+/// Missing entries are not an error. A provider's custom-header values are a
+/// separate record (`provider-custom-headers:<provider>`), so clearing an API
+/// key leaves them alone; removing the provider deletes that record explicitly.
 pub fn delete_provider_keys(provider: &str) -> Result<(), String> {
     if !keyring_down() {
         match keyring_entry(provider).and_then(|e| e.delete_credential()) {
@@ -559,6 +561,29 @@ mod tests {
         // Only an explicit removal clears it.
         file_remove(provider).unwrap();
         assert!(file_load(provider).is_empty());
+    }
+
+    /// Clearing a provider's API key must not take its custom-header record
+    /// with it: a gateway that authenticates with a header can have no API key
+    /// at all, and clearing the key is not removing the provider.
+    #[test]
+    fn deleting_api_keys_keeps_the_custom_header_record() {
+        let _tmp = TempDataFolder::new();
+        let provider = "custom-router";
+        let header_key = format!("provider-custom-headers:{provider}");
+        let headers = r#"[{"header":"Authorization","value":"Bearer gw"}]"#;
+        file_store(provider, &["sk-1234".to_string()]).unwrap();
+        file_store(&header_key, &[headers.to_string()]).unwrap();
+
+        delete_provider_keys(provider).unwrap();
+
+        assert!(file_load(provider).is_empty());
+        assert_eq!(file_load(&header_key), vec![headers.to_string()]);
+
+        // Removing the provider deletes the record explicitly: DeleteProvider
+        // calls `set_secret` with an empty value, which lands here.
+        delete_provider_keys(&header_key).unwrap();
+        assert!(file_load(&header_key).is_empty());
     }
 
     #[test]

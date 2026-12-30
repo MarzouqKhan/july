@@ -36,6 +36,7 @@ export interface ModelParameters {
   max_output_tokens?: number
   max_context_tokens?: number
   auto_compact?: boolean
+  reasoning_level?: 'off' | 'low' | 'medium' | 'high' | 'xhigh'
   presence_penalty?: number
   frequency_penalty?: number
   stop_sequences?: string[]
@@ -85,6 +86,10 @@ import { i18n } from '@/i18n/react-i18next-compat'
 import { useAppState } from '@/hooks/useAppState'
 import { useGeneralSetting } from '@/hooks/useGeneralSetting'
 import { ensureAnthropicHeaders } from '@/lib/remoteModelCatalog'
+import {
+  hasHeaderCaseInsensitive,
+  setHeaderCaseInsensitive,
+} from '@/lib/provider-custom-headers'
 
 /**
  * Llama.cpp timings structure from the response
@@ -205,6 +210,7 @@ const CLIENT_SIDE_PARAM_KEYS: ReadonlySet<string> = new Set([
   'ctx_len',
   'max_context_tokens',
   'auto_compact',
+  'reasoning_level',
 ])
 
 /**
@@ -732,6 +738,14 @@ export function modelPreservesReasoning(
   )
 }
 
+function isGroqEndpoint(baseURL: string): boolean {
+  try {
+    return new URL(baseURL).hostname === 'api.groq.com'
+  } catch {
+    return false
+  }
+}
+
 /** Wraps `inner` to strip reasoning fields from assistant messages before send. */
 function withAssistantReasoningStripped(
   inner: typeof globalThis.fetch
@@ -882,7 +896,11 @@ function createApiKeyRotatingFetch(
       const key = apiKeys[i]!
       const nextHeaders = new Headers(init?.headers as HeadersInit | undefined)
       if (headerMode === 'authorization-bearer') {
-        nextHeaders.set('Authorization', `Bearer ${key}`)
+        // A custom Authorization header is the user's explicit gateway auth;
+        // never replace it with a rotated API key.
+        if (!nextHeaders.has('Authorization')) {
+          nextHeaders.set('Authorization', `Bearer ${key}`)
+        }
       } else if (headerMode === 'x-goog-api-key') {
         nextHeaders.set('x-goog-api-key', key)
       } else {
@@ -1232,7 +1250,7 @@ export class ModelFactory {
 
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
     // Custom Anthropic providers may ship no custom_header; Anthropic rejects
@@ -1274,7 +1292,7 @@ export class ModelFactory {
     // Add custom headers if specified
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
 
@@ -1318,7 +1336,7 @@ export class ModelFactory {
     const headers: Record<string, string> = {}
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
 
@@ -1356,7 +1374,7 @@ export class ModelFactory {
     // Add custom headers if specified
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
 
@@ -1394,7 +1412,7 @@ export class ModelFactory {
     const headers: Record<string, string> = {}
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
 
@@ -1441,12 +1459,17 @@ export class ModelFactory {
     // Add custom headers if specified
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
 
     const keyChain = providerRemoteApiKeyChain(provider)
-    if (keyChain.length === 1) {
+    // A custom `Authorization` header is the user's explicit choice (gateways
+    // that take the key elsewhere); only fill it in when they set none.
+    if (
+      keyChain.length === 1 &&
+      !hasHeaderCaseInsensitive(headers, 'Authorization')
+    ) {
       headers['Authorization'] = `Bearer ${keyChain[0]}`
     }
 
@@ -1461,15 +1484,19 @@ export class ModelFactory {
           )
         : createCustomFetch(baseFetch, parameters, false, undefined, true)
 
-    // Groq's API rejects assistant `reasoning` fields, so it always strips
-    // regardless of the toggle; other providers honor the global setting.
-    if (provider.provider === 'groq' || shouldStripReasoningFromContext()) {
+    const baseURL = provider.base_url || 'https://api.openai.com/v1'
+    // Custom provider names can also point directly to Groq's strict API.
+    if (
+      provider.provider === 'groq' ||
+      isGroqEndpoint(baseURL) ||
+      shouldStripReasoningFromContext()
+    ) {
       fetchImpl = withAssistantReasoningStripped(fetchImpl)
     }
 
     const openAICompatible = createOpenAICompatible({
       name: provider.provider,
-      baseURL: provider.base_url || 'https://api.openai.com/v1',
+      baseURL,
       headers,
       includeUsage: true,
       fetch: fetchImpl,

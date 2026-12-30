@@ -86,6 +86,10 @@ import { i18n } from '@/i18n/react-i18next-compat'
 import { useAppState } from '@/hooks/useAppState'
 import { useGeneralSetting } from '@/hooks/useGeneralSetting'
 import { ensureAnthropicHeaders } from '@/lib/remoteModelCatalog'
+import {
+  hasHeaderCaseInsensitive,
+  setHeaderCaseInsensitive,
+} from '@/lib/provider-custom-headers'
 
 /**
  * Llama.cpp timings structure from the response
@@ -892,7 +896,11 @@ function createApiKeyRotatingFetch(
       const key = apiKeys[i]!
       const nextHeaders = new Headers(init?.headers as HeadersInit | undefined)
       if (headerMode === 'authorization-bearer') {
-        nextHeaders.set('Authorization', `Bearer ${key}`)
+        // A custom Authorization header is the user's explicit gateway auth;
+        // never replace it with a rotated API key.
+        if (!nextHeaders.has('Authorization')) {
+          nextHeaders.set('Authorization', `Bearer ${key}`)
+        }
       } else if (headerMode === 'x-goog-api-key') {
         nextHeaders.set('x-goog-api-key', key)
       } else {
@@ -1242,7 +1250,7 @@ export class ModelFactory {
 
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
     // Custom Anthropic providers may ship no custom_header; Anthropic rejects
@@ -1284,7 +1292,7 @@ export class ModelFactory {
     // Add custom headers if specified
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
 
@@ -1328,7 +1336,7 @@ export class ModelFactory {
     const headers: Record<string, string> = {}
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
 
@@ -1366,7 +1374,7 @@ export class ModelFactory {
     // Add custom headers if specified
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
 
@@ -1404,7 +1412,7 @@ export class ModelFactory {
     const headers: Record<string, string> = {}
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
 
@@ -1451,12 +1459,17 @@ export class ModelFactory {
     // Add custom headers if specified
     if (provider.custom_header) {
       provider.custom_header.forEach((customHeader) => {
-        headers[customHeader.header] = customHeader.value
+        setHeaderCaseInsensitive(headers, customHeader.header, customHeader.value)
       })
     }
 
     const keyChain = providerRemoteApiKeyChain(provider)
-    if (keyChain.length === 1) {
+    // A custom `Authorization` header is the user's explicit choice (gateways
+    // that take the key elsewhere); only fill it in when they set none.
+    if (
+      keyChain.length === 1 &&
+      !hasHeaderCaseInsensitive(headers, 'Authorization')
+    ) {
       headers['Authorization'] = `Bearer ${keyChain[0]}`
     }
 

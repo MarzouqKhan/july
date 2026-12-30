@@ -94,4 +94,4 @@ Pinned on purpose, in the root `package.json` `resolutions` (JSON has no comment
 
 ## Flathub
 
-Don't use AI tools to write or edit the manifest if it will be submitted to Flathub. Flathub's [requirements](https://docs.flathub.org/docs/for-app-authors/requirements) don't allow it.
+Don't use AI tools to write or edit the Flatpak manifest if it will be submitted to Flathub. Flathub's [requirements](https://docs.flathub.org/docs/for-app-authors/requirements) don't allow it.

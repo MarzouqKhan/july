@@ -62,7 +62,7 @@
   --color-main-view: var(--background);
   --color-main-view-fg: var(--foreground);
   --animate-hue-rotate: hue-rotate 4s infinite;
-  --font-studio: "StudioFeixenSans";
+  --font-studio: "Plus Jakarta Sans", sans-serif;
   --font-sans: "Inter", sans-serif;
 
   /* Font scale based on --font-size-base */

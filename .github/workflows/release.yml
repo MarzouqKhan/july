@@ -102,6 +102,8 @@ jobs:
   build-linux-flatpak-x64:
     needs: [check]
     uses: ./.github/workflows/flatpak.yml
+    with:
+      new_version: ${{ inputs.version }}
     
   draft:
     needs: [check, build-macos, build-windows-x64, build-linux-deb-appimage-x64, build-linux-flatpak-x64]

@@ -2,6 +2,15 @@ name: Flatpak
 on:
   workflow_dispatch:
   workflow_call:
+  pull_request:
+    paths:
+      - 'yarn.lock'
+      - 'src-tauri/plugins/yarn.lock'
+      - 'src-tauri/Cargo.lock'
+      - 'src-tauri/plugins/tauri-plugin-llamacpp/Cargo.lock'
+      - 'flatpak/**'
+      - 'src-tauri/plugins/tauri-plugin-llamacpp/build.rs'
+      - '.github/workflows/flatpak.yml'
 permissions:
   contents: read
 jobs:

@@ -14,7 +14,7 @@ Get the latest build from the [releases page](https://github.com/julyhq/july/rel
 
 - **macOS** (Apple Silicon): `.dmg`
 - **Windows** (x64): `.exe` installer
-- **Linux** (x64): `.AppImage` or `.deb`
+- **Linux** (x64): `.AppImage`, `.deb`, or `.flatpak` (not self-updating)
 
 The macOS and Windows builds so far are **not code-signed**. Check your download against the `SHA256SUMS` file on the release before you open it.
 

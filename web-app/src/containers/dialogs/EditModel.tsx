@@ -23,6 +23,42 @@ import {
 import { useState, useEffect } from 'react'
 import { useTranslation } from '@/i18n/react-i18next-compat'
 import { toast } from 'sonner'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import {
+  REASONING_LEVELS,
+  defaultReasoningControl,
+  effortLevels,
+  takesReasoningInBody,
+} from '@/lib/reasoningControl'
+
+type ReasoningWire = ModelReasoningControl['wire']
+type ReasoningLevel = NonNullable<ModelReasoningControl['levels']>[number]
+
+const REASONING_WIRES: ReasoningWire[] = [
+  'reasoning_effort',
+  'enable_thinking',
+  'thinking',
+  'none',
+]
+
+/** The control the form describes; undefined keeps the family default. */
+const reasoningControlFrom = (
+  wire: ReasoningWire | 'default',
+  levels: ReasoningLevel[]
+): ModelReasoningControl | undefined => {
+  if (wire === 'default') return undefined
+  return wire === 'reasoning_effort' ? { wire, levels } : { wire }
+}
+
+/** The levels shown for a saved model when the dialog opens or is cancelled. */
+const levelsForModel = (model: Model): ReasoningLevel[] => {
+  const control = model.reasoning_control
+  return effortLevels(
+    control?.wire === 'reasoning_effort'
+      ? control
+      : (defaultReasoningControl(model.id) ?? { wire: 'reasoning_effort' })
+  )
+}
 
 // No need to define our own interface, we'll use the existing Model type
 type DialogEditModelProps = {
@@ -50,6 +86,10 @@ export const DialogEditModel = ({
     audio: false,
     video: false,
   })
+  const [reasoningWire, setReasoningWire] = useState<
+    ReasoningWire | 'default'
+  >('default')
+  const [reasoningLevels, setReasoningLevels] = useState<ReasoningLevel[]>([])
 
   // Initialize with the provided model ID or the first model if available
   useEffect(() => {
@@ -88,6 +128,10 @@ export const DialogEditModel = ({
       const displayNameValue = (selectedModel as Model & { displayName?: string }).displayName || selectedModel.id
       setDisplayName(displayNameValue)
       setOriginalDisplayName(displayNameValue)
+
+      const control = selectedModel.reasoning_control
+      setReasoningWire(control?.wire ?? 'default')
+      setReasoningLevels(levelsForModel(selectedModel))
     }
   }, [selectedModel])
 
@@ -109,7 +153,20 @@ export const DialogEditModel = ({
     const nameChanged = displayName !== originalDisplayName
     const capabilitiesChanged =
       JSON.stringify(capabilities) !== JSON.stringify(originalCapabilities)
-    return nameChanged || capabilitiesChanged
+    return nameChanged || capabilitiesChanged || reasoningChanged()
+  }
+
+  // The saved control, compared as the form would write it
+  const reasoningChanged = () =>
+    JSON.stringify(reasoningControlFrom(reasoningWire, reasoningLevels)) !==
+    JSON.stringify(selectedModel?.reasoning_control)
+
+  const toggleReasoningLevel = (level: ReasoningLevel, enabled: boolean) => {
+    setReasoningLevels((prev) =>
+      REASONING_LEVELS.filter((l) =>
+        l === level ? enabled : prev.includes(l)
+      )
+    )
   }
 
   // Handle save changes
@@ -133,6 +190,13 @@ export const DialogEditModel = ({
           .filter(([, isEnabled]) => isEnabled)
           .map(([capName]) => capName)
         modelUpdate._userConfiguredCapabilities = true
+      }
+
+      if (reasoningChanged()) {
+        modelUpdate.reasoning_control = reasoningControlFrom(
+          reasoningWire,
+          reasoningLevels
+        )
       }
 
       // Update the model in the provider models array
@@ -171,6 +235,8 @@ export const DialogEditModel = ({
       // Reset to original values when closing without saving
       setDisplayName(originalDisplayName)
       setCapabilities(originalCapabilities)
+      setReasoningWire(selectedModel?.reasoning_control?.wire ?? 'default')
+      if (selectedModel) setReasoningLevels(levelsForModel(selectedModel))
     }
     setIsOpen(open)
   }
@@ -310,6 +376,73 @@ export const DialogEditModel = ({
             </div>
           </div>
         </div>
+
+        {takesReasoningInBody(provider) && (
+          <div className="py-1">
+            <h3 className="text-sm font-medium mb-1">
+              {t('providers:editModel.reasoning')}
+            </h3>
+            <p className="text-xs text-muted-foreground mb-3">
+              {t('providers:editModel.reasoningDescription')}
+            </p>
+            <RadioGroup
+              value={reasoningWire}
+              onValueChange={(value) =>
+                setReasoningWire(value as ReasoningWire | 'default')
+              }
+              className="grid grid-cols-1 gap-2"
+              disabled={isLoading}
+            >
+              {(['default', ...REASONING_WIRES] as const).map((wire) => (
+                <label
+                  key={wire}
+                  className="flex items-center space-x-2 text-sm"
+                >
+                  <RadioGroupItem
+                    value={wire}
+                    id={`reasoning-wire-${wire}`}
+                  />
+                  <span>
+                    {wire === 'default'
+                      ? t('providers:editModel.reasoningWireDefault', {
+                          wire:
+                            defaultReasoningControl(selectedModel.id)?.wire ??
+                            'none',
+                        })
+                      : t(`providers:editModel.reasoningWire.${wire}`)}
+                  </span>
+                </label>
+              ))}
+            </RadioGroup>
+            {reasoningWire === 'reasoning_effort' && (
+              <div className="mt-3 space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  {t('providers:editModel.reasoningLevels')}
+                </p>
+                {REASONING_LEVELS.map((level) => (
+                  <div
+                    key={level}
+                    className="flex items-center justify-between"
+                  >
+                    <span className="text-sm">
+                      {t(`common:modelPicker.effort.${level}`, {
+                        defaultValue: level,
+                      })}
+                    </span>
+                    <Switch
+                      id={`reasoning-level-${level}`}
+                      checked={reasoningLevels.includes(level)}
+                      onCheckedChange={(checked) =>
+                        toggleReasoningLevel(level, checked)
+                      }
+                      disabled={isLoading}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Save Button */}
         <div className="flex justify-end pt-4">

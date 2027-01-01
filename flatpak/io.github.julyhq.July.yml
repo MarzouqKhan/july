@@ -32,10 +32,57 @@ modules:
         url: https://github.com/KhronosGroup/SPIRV-Headers/archive/refs/tags/vulkan-sdk-1.4.370.0.tar.gz
         sha256: 81774784df75dbb93a5eb0561e66e90f656bf412f5ddd232cce7360e13fe0263
 
+  - name: cuda-toolkit
+    buildsystem: simple
+    only-arches: [x86_64]
+    cleanup: 
+      - /cuda
+    build-commands:
+      - mkdir -p /app/cuda
+      - for d in nvcc crt nvvm cudart cccl cublas nvml; do cp -a $d/. /app/cuda/; done
+      - ln -s lib /app/cuda/lib64
+      - install -Dm644 cudart/LICENSE /app/share/licenses/io.github.julyhq.July/CUDA-LICENSE.txt
+    sources:
+      - type: archive
+        url: https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvcc/linux-x86_64/cuda_nvcc-linux-x86_64-13.5.79-archive.tar.xz
+        sha256: 76d11137cd996c32fbc81e6100625767101d6134a7f0a8d53ed6cbe8cb92b98d
+        dest: nvcc
+
+      - type: archive
+        url: https://developer.download.nvidia.com/compute/cuda/redist/cuda_cccl/linux-x86_64/cuda_cccl-linux-x86_64-13.2.86-archive.tar.xz
+        sha256: a14f52d5cc8a00a22bccd6c0ab6b1427c7dde7e8251adf321e768a7fc47bb2a5
+        dest: cccl
+
+      - type: archive
+        url: https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/linux-x86_64/cuda_cudart-linux-x86_64-13.5.76-archive.tar.xz
+        sha256: f1d6e5fa74d91c7c18ebeeb13d0067530ad288b6b173b643167a97b8870a3826
+        dest: cudart
+
+      - type: archive
+        url: https://developer.download.nvidia.com/compute/cuda/redist/libcublas/linux-x86_64/libcublas-linux-x86_64-13.11.0.59-archive.tar.xz
+        sha256: ac479efa183ae2e7913b4fe13299ad5c093613b525f88e55433d9c7ffda04ed1
+        dest: cublas
+
+      - type: archive
+        url: https://developer.download.nvidia.com/compute/cuda/redist/cuda_crt/linux-x86_64/cuda_crt-linux-x86_64-13.5.79-archive.tar.xz
+        sha256: 4112b29757a19e88b2a3e580575f067b16e2699d331b4323967ee1951bc7be5c
+        dest: crt
+
+      - type: archive
+        url: https://developer.download.nvidia.com/compute/cuda/redist/libnvvm/linux-x86_64/libnvvm-linux-x86_64-13.5.79-archive.tar.xz
+        sha256: 00f710d7596767458b8fb40ed184d7649ec6861e88666cd96288b5daa46ec130
+        dest: nvvm
+
+      - type: archive
+        url: https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvml_dev/linux-x86_64/cuda_nvml_dev-linux-x86_64-13.5.79-archive.tar.xz
+        sha256: a96426198501cf22fb63b84a689cc6cfbd906fb6b869dfcfdab309201bb8c7df
+        dest: nvml
+
   - name: July
     buildsystem: simple
     only-arches: [x86_64]
     build-options:
+      append-path: /app/cuda/bin
       env:
         HOME: /run/build/July
         CARGO_HOME: /run/build/July/cargo
@@ -47,6 +94,8 @@ modules:
         YARN_ENABLE_NETWORK: 'false'
         YARN_GLOBAL_FOLDER: /run/build/July/flatpak-node/yarn-berry
         CMAKE_TOOLCHAIN_FILE: /run/build/July/shaderc.cmake
+        JAN_ENGINE_VARIANT: cuda13-vulkan
+        CUDA_PATH: /app/cuda
     sources:
       - type: dir
         path: ..
@@ -126,7 +175,7 @@ modules:
       - node .yarn/releases/yarn-4.5.3.cjs build:tauri:plugin:api
       - node .yarn/releases/yarn-4.5.3.cjs build:core
       - node .yarn/releases/yarn-4.5.3.cjs build:extensions
-      # Build llama.cpp engine worker + Vulkan
+      # Build llama.cpp engine worker + CUDA & Vulkan
       - make build-engine
 
       - node .yarn/releases/yarn-4.5.3.cjs build:icon

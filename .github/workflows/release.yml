@@ -90,6 +90,7 @@ jobs:
       new_version: ${{ inputs.version }}
       channel: stable
       release: true
+      engine_variant: cuda13-vulkan
 
   build-linux-deb-appimage-x64:
     needs: [check]
@@ -98,6 +99,7 @@ jobs:
       new_version: ${{ inputs.version }}
       channel: stable
       release: true
+      engine_variant: cuda13-vulkan
   
   build-linux-flatpak-x64:
     needs: [check]

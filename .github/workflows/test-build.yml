@@ -55,6 +55,7 @@ jobs:
     with:
       new_version: ${{ needs.get-update-version.outputs.new_version }}
       channel: nightly
+      engine_variant: cuda13-vulkan
 
   build-linux-x64:
     needs: [get-update-version]
@@ -62,3 +63,4 @@ jobs:
     with:
       new_version: ${{ needs.get-update-version.outputs.new_version }}
       channel: nightly
+      engine_variant: cuda13-vulkan
